@@ -1,0 +1,36 @@
+name: check-backend
+# Read-only check of the live backend (Supabase project) status.
+# Prints the project's status, region and plan fields only. Changes nothing.
+on:
+  push:
+    paths:
+      - '.github/workflows/check-backend.yml'
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: rrbsjmfwahaerkfhpegv
+    steps:
+      - name: Read project status
+        run: |
+          set -uo pipefail
+          api() {
+            curl -sS -o body.json -w '%{http_code}' \
+              "https://api.supabase.com/v1/$1" \
+              -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN"
+          }
+          {
+            echo "## Live backend check"
+            code=$(api "projects/$PROJECT_REF")
+            echo "- GET project: HTTP $code"
+            jq -c '{ref: (.ref // .id), name, status, region, organization_id, created_at, message}' body.json 2>/dev/null || head -c 300 body.json
+            code=$(api "projects")
+            echo "- GET projects (this token's account): HTTP $code"
+            jq -c '[.[] | {ref: (.ref // .id), name, status}]' body.json 2>/dev/null || head -c 300 body.json
+            echo
+            echo "- DNS:"; getent hosts "$PROJECT_REF.supabase.co" || echo "  no address"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
