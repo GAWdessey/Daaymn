@@ -31,6 +31,18 @@ jobs:
             code=$(api "projects")
             echo "- GET projects (this token's account): HTTP $code"
             jq -c '[.[] | {ref: (.ref // .id), name, status}]' body.json 2>/dev/null || head -c 300 body.json
+            code=$(api "organizations")
+            echo "- GET organizations: HTTP $code"
+            jq -c '[.[] | {id, slug, name, plan}]' body.json 2>/dev/null || head -c 300 body.json
+            org=$(jq -r '.[0].slug // .[0].id // empty' body.json 2>/dev/null)
+            if [ -n "$org" ]; then
+              code=$(api "organizations/$org")
+              echo "- GET organization: HTTP $code"
+              jq -c '{plan, opt_in_tags}' body.json 2>/dev/null || head -c 300 body.json
+            fi
+            code=$(api "projects/$PROJECT_REF/restore")
+            echo "- GET restore availability: HTTP $code"
+            head -c 600 body.json; echo
             echo
             echo "- DNS:"; getent hosts "$PROJECT_REF.supabase.co" || echo "  no address"
           } | tee -a "$GITHUB_STEP_SUMMARY"
