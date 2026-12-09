@@ -1,0 +1,59 @@
+name: check-backend
+# Read-only check of the live backend (Supabase project) status.
+# Prints the project's status, region and plan fields only. Changes nothing.
+# Runs daily: the daily read query also keeps the free project from being
+# paused for inactivity again (it was paused until 2026-12-09).
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  push:
+    paths:
+      - '.github/workflows/check-backend.yml'
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: rrbsjmfwahaerkfhpegv
+    steps:
+      - name: Read project status
+        run: |
+          set -uo pipefail
+          api() {
+            curl -sS -o body.json -w '%{http_code}' \
+              "https://api.supabase.com/v1/$1" \
+              -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN"
+          }
+          {
+            echo "## Live backend check"
+            code=$(api "projects/$PROJECT_REF")
+            echo "- GET project: HTTP $code"
+            jq -c '{ref: (.ref // .id), name, status, region, organization_id, created_at, message}' body.json 2>/dev/null || head -c 300 body.json
+            code=$(api "projects")
+            echo "- GET projects (this token's account): HTTP $code"
+            jq -c '[.[] | {ref: (.ref // .id), name, status}]' body.json 2>/dev/null || head -c 300 body.json
+            code=$(api "organizations")
+            echo "- GET organizations: HTTP $code"
+            jq -c '[.[] | {id, slug, name, plan}]' body.json 2>/dev/null || head -c 300 body.json
+            org=$(jq -r '.[0].slug // .[0].id // empty' body.json 2>/dev/null)
+            if [ -n "$org" ]; then
+              code=$(api "organizations/$org")
+              echo "- GET organization: HTTP $code"
+              jq -c '{plan, opt_in_tags}' body.json 2>/dev/null || head -c 300 body.json
+            fi
+            code=$(api "projects/$PROJECT_REF/restore")
+            echo "- GET restore availability: HTTP $code"
+            head -c 600 body.json; echo
+            code=$(curl -sS -o body.json -w '%{http_code}' -X POST \
+              "https://api.supabase.com/v1/projects/$PROJECT_REF/database/query" \
+              -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+              -H "Content-Type: application/json" \
+              -d '{"query":"select count(*) as profiles from public.profiles"}')
+            echo "- Daily read query: HTTP $code"
+            head -c 200 body.json; echo
+            echo
+            echo "- DNS:"; getent hosts "$PROJECT_REF.supabase.co" || echo "  no address"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
