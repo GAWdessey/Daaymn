@@ -235,11 +235,14 @@ class DemoStore extends ChangeNotifier {
       index = deckDone ? demoDiscover.length : 0 {
     if (!noMessages) {
       threads.add(DemoThread(demoOtmFrom, otm: true));
-      chats[demoOtmFrom.id] = const [DemoMessage(false, demoOtmText)];
+      chats[demoOtmFrom.id] = const [
+        DemoMessage(false, demoOtmText, at: demoOtmAt),
+      ];
       unread[demoOtmFrom.id] = 1;
       for (final p in demoMatches) threads.add(DemoThread(p));
       demoChats.forEach((id, chat) => chats[id] = [...chat]);
       unread.addAll(demoUnread);
+      when.addAll(demoThreadWhen);
     }
     // At the end of the deck you had passed on Alex and Ben, so there is something to review.
     if (deckDone) passed.addAll([demoDiscover[1], demoDiscover[3]]);
@@ -260,6 +263,9 @@ class DemoStore extends ChangeNotifier {
   final List<DemoThread> threads = [];
   final Map<String, List<DemoMessage>> chats = {};
   final Map<String, int> unread = {};
+
+  /// When each thread last moved ("2m", "1h", "Yesterday"); "Now" once you send.
+  final Map<String, String> when = {};
   final Set<String> typing = {}; // threads whose person is typing a reply
   final Map<String, Timer> _replyTimers = {};
   final Map<String, Set<String>> _usedLines = {};
@@ -379,7 +385,8 @@ class DemoStore extends ChangeNotifier {
   /// typing dots, then the reply. Several sends before the reply make one reply,
   /// timed from the last send.
   void send(Profile p, String text) {
-    chats[p.id] = [...chatOf(p), DemoMessage(true, text)];
+    chats[p.id] = [...chatOf(p), DemoMessage(true, text, at: _clock())];
+    when[p.id] = 'Now';
     unread.remove(p.id);
     _replyTimers.remove(p.id)?.cancel();
     typing.remove(p.id);
@@ -397,13 +404,19 @@ class DemoStore extends ChangeNotifier {
             _usedLines.putIfAbsent(p.id, () => <String>{}),
             _rng,
           );
-          chats[p.id] = [...chatOf(p), DemoMessage(false, reply)];
+          chats[p.id] = [...chatOf(p), DemoMessage(false, reply, at: _clock())];
+          when[p.id] = 'Now';
           if (openChat != p.id) unread[p.id] = (unread[p.id] ?? 0) + 1;
           notifyListeners();
         });
       });
     }
     notifyListeners();
+  }
+
+  static String _clock() {
+    final n = DateTime.now();
+    return '${n.hour.toString().padLeft(2, '0')}:${n.minute.toString().padLeft(2, '0')}';
   }
 
   Duration _wait() => Duration(milliseconds: 1000 + _rng.nextInt(1001));
@@ -1574,8 +1587,25 @@ class DemoMessages extends StatelessWidget {
           fontWeight: unread > 0 ? FontWeight.bold : FontWeight.normal,
         ),
       ),
-      trailing: unread > 0
-          ? Semantics(
+      trailing: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            store.when[p.id] ?? '',
+            key: ValueKey('when-${p.id}'),
+            style: TextStyle(
+              fontSize: 12,
+              color: unread > 0
+                  ? Theme.of(context).colorScheme.primary
+                  : Colors.grey.shade700,
+              fontWeight: unread > 0 ? FontWeight.bold : FontWeight.normal,
+            ),
+          ),
+          if (unread > 0) ...[
+            const SizedBox(height: 4),
+            Semantics(
               label: '$unread unread',
               excludeSemantics: true,
               child: CircleAvatar(
@@ -1587,8 +1617,10 @@ class DemoMessages extends StatelessWidget {
                   style: const TextStyle(color: Colors.white, fontSize: 12),
                 ),
               ),
-            )
-          : null,
+            ),
+          ],
+        ],
+      ),
       onTap: () => _open(context, t),
     );
   }
@@ -1691,6 +1723,49 @@ class _DemoChatState extends State<DemoChat> {
     _back();
   }
 
+  /// One message, read bottom-up (the list is reversed): the bubble, its time if it
+  /// ends a run of one sender's messages, and a day divider if a new day starts here.
+  List<Widget> _chatLine(
+    List<DemoMessage> messages,
+    int i,
+    ColorScheme scheme,
+  ) {
+    final m = messages[i];
+    final next = i + 1 < messages.length ? messages[i + 1] : null;
+    final prev = i > 0 ? messages[i - 1] : null;
+    final endsRun = next == null || next.mine != m.mine || next.day != m.day;
+    return [
+      if (endsRun && m.at.isNotEmpty)
+        Align(
+          alignment: m.mine ? Alignment.centerRight : Alignment.centerLeft,
+          child: Padding(
+            padding: const EdgeInsets.only(left: 4, right: 4, bottom: 4),
+            child: Text(
+              m.at,
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+            ),
+          ),
+        ),
+      Align(
+        alignment: m.mine ? Alignment.centerRight : Alignment.centerLeft,
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          constraints: const BoxConstraints(maxWidth: 280),
+          decoration: BoxDecoration(
+            color: m.mine ? scheme.primary : Colors.grey.shade200,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Text(
+            m.text,
+            style: TextStyle(color: m.mine ? Colors.white : Colors.black87),
+          ),
+        ),
+      ),
+      if (prev == null || prev.day != m.day) _DayDivider(m.day),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -1723,14 +1798,24 @@ class _DemoChatState extends State<DemoChat> {
             VerifiedBadge(profile: profile, size: 18),
             if (online) ...[
               const SizedBox(width: 8),
-              const Icon(Icons.circle, color: Colors.white, size: 10),
-              const SizedBox(width: 4),
-              const Text(
-                'Online',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: Colors.white,
-                  shadows: _shadow,
+              // A 20% black pill, so the white word reads on the light blue end.
+              Container(
+                key: const ValueKey('online-pill'),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: Colors.black.withAlpha(51),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.circle, color: Colors.white, size: 8),
+                    SizedBox(width: 4),
+                    Text(
+                      'Online',
+                      style: TextStyle(fontSize: 12, color: Colors.white),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -1838,32 +1923,8 @@ class _DemoChatState extends State<DemoChat> {
                     padding: const EdgeInsets.all(16),
                     children: [
                       if (typing) _TypingBubble(name: profile.name),
-                      for (final m in messages.reversed)
-                        Align(
-                          alignment: m.mine
-                              ? Alignment.centerRight
-                              : Alignment.centerLeft,
-                          child: Container(
-                            margin: const EdgeInsets.symmetric(vertical: 4),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 10,
-                            ),
-                            constraints: const BoxConstraints(maxWidth: 280),
-                            decoration: BoxDecoration(
-                              color: m.mine
-                                  ? scheme.primary
-                                  : Colors.grey.shade200,
-                              borderRadius: BorderRadius.circular(16),
-                            ),
-                            child: Text(
-                              m.text,
-                              style: TextStyle(
-                                color: m.mine ? Colors.white : Colors.black87,
-                              ),
-                            ),
-                          ),
-                        ),
+                      for (var i = messages.length - 1; i >= 0; i--)
+                        ..._chatLine(messages, i, scheme),
                     ],
                   ),
           ),
@@ -2395,14 +2456,15 @@ class _DemoStoreScreenState extends State<DemoStoreScreen>
               height: 148,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: Colors.lightGreen,
+                // Dark enough for the white score to read at AA (about 4.9:1).
+                color: const Color(0xFF3E7D1E),
                 border: Border.all(
                   color: Colors.white.withAlpha(204),
                   width: 4,
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.lightGreen.withAlpha(178),
+                    color: const Color(0xFF3E7D1E).withAlpha(140),
                     blurRadius: 15,
                     spreadRadius: 3,
                   ),
@@ -2809,6 +2871,30 @@ class _DemoProfileEditorState extends State<DemoProfileEditor> {
           ),
         ),
       ),
+    ),
+  );
+}
+
+/// "Today" / "Yesterday" between chat messages, as messaging apps show it.
+class _DayDivider extends StatelessWidget {
+  final String day;
+  const _DayDivider(this.day);
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 12),
+    child: Row(
+      children: [
+        Expanded(child: Divider(color: Colors.grey.shade300)),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Text(
+            day,
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+          ),
+        ),
+        Expanded(child: Divider(color: Colors.grey.shade300)),
+      ],
     ),
   );
 }

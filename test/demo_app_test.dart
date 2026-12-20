@@ -422,25 +422,31 @@ void main() {
     );
   });
 
-  testWidgets(
-    'every chat has the scripted strip; a reply arrives after a send',
-    (tester) async {
-      await open(tester, '/chat');
-      expect(find.text('Demo chat: replies are scripted.'), findsOneWidget);
-      final before = find.byType(Text).evaluate().length;
-      await tester.enterText(find.byType(TextField), 'hey');
-      await tester.tap(find.byTooltip('Send'));
-      await tester.pump();
-      expect(find.text('hey'), findsOneWidget);
-      expect(find.byKey(const ValueKey('typing')), findsNothing);
-      await tester.pump(const Duration(milliseconds: 2100));
-      expect(find.byKey(const ValueKey('typing')), findsOneWidget);
-      await tester.pump(const Duration(milliseconds: 2100));
-      tester.takeException();
-      expect(find.byKey(const ValueKey('typing')), findsNothing);
-      expect(find.byType(Text).evaluate().length, before + 2); // 'hey' + reply
-    },
-  );
+  testWidgets('every chat has the scripted strip; a reply arrives after a send', (
+    tester,
+  ) async {
+    await open(tester, '/chat');
+    expect(find.text('Demo chat: replies are scripted.'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'hey');
+    await tester.tap(find.byTooltip('Send'));
+    await tester.pump();
+    expect(find.text('hey'), findsOneWidget);
+    expect(find.byKey(const ValueKey('typing')), findsNothing);
+    await tester.pump(const Duration(milliseconds: 2100));
+    expect(find.byKey(const ValueKey('typing')), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 2100));
+    tester.takeException();
+    expect(find.byKey(const ValueKey('typing')), findsNothing);
+    // 'hey' and the reply, each with this minute's time under it.
+    String hhmm(DateTime n) =>
+        '${n.hour.toString().padLeft(2, '0')}:${n.minute.toString().padLeft(2, '0')}';
+    final now = DateTime.now();
+    final stamps = {hhmm(now), hhmm(now.subtract(const Duration(minutes: 1)))};
+    final newTimes = find.byWidgetPredicate(
+      (w) => w is Text && stamps.contains(w.data),
+    );
+    expect(newTimes.evaluate().length, 2);
+  });
 
   testWidgets('"are you real?" gets the honest line, word for word', (
     tester,
@@ -522,6 +528,58 @@ void main() {
     ); // his OTM
   });
 
+  testWidgets('/messages: every row has a time, and a send makes it Now', (
+    tester,
+  ) async {
+    await open(tester, '/messages');
+    demoThreadWhen.forEach((id, when) {
+      final t = find.byKey(ValueKey('when-$id'));
+      expect(t, findsOneWidget);
+      expect((tester.widget<Text>(t)).data, when);
+    });
+    await tester.tap(find.text('Fiona'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextField), 'Coffee sounds perfect.');
+    await tester.tap(find.byTooltip('Send'));
+    await tester.pump();
+    await tester.tap(find.byType(BackButton));
+    await settle(tester);
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('when-demo-fiona'))).data,
+      'Now',
+    );
+  });
+
+  testWidgets('/chat: a Today divider and a time under each run', (
+    tester,
+  ) async {
+    await open(tester, '/chat');
+    expect(find.text('Today'), findsOneWidget);
+    // Fiona's five messages alternate sender, so every one ends a run.
+    for (final m in demoChat) {
+      expect(find.text(m.at), findsOneWidget);
+    }
+    // Online sits in a dark pill, not straight on the light blue gradient.
+    expect(find.byKey(const ValueKey('online-pill')), findsOneWidget);
+  });
+
+  testWidgets('Store -> Reports: the score circle is dark enough for white', (
+    tester,
+  ) async {
+    await open(tester, '/score');
+    final circle = tester
+        .widgetList<Container>(find.byType(Container))
+        .map((c) => c.decoration)
+        .whereType<BoxDecoration>()
+        .where((d) => d.shape == BoxShape.circle && d.color != null)
+        .map((d) => d.color!)
+        .toList();
+    expect(circle, contains(const Color(0xFF3E7D1E)));
+    // White on it is at least 4.5:1.
+    final l = const Color(0xFF3E7D1E).computeLuminance();
+    expect((1.05) / (l + 0.05), greaterThanOrEqualTo(4.5));
+  });
+
   testWidgets('/settings: the app\'s sections; verification is coming soon', (
     tester,
   ) async {
@@ -578,12 +636,15 @@ void main() {
     expect(find.text('Get Daaymn on Google Play'), findsOneWidget);
   });
 
-  test('public /Daaymn/demo/ address: bare link is Welcome, deeper paths kept', () {
-    expect(demoPathFor('/Daaymn/demo/'), '/welcome');
-    expect(demoPathFor('/Daaymn/demo'), '/welcome');
-    expect(demoPathFor('/Daaymn/demo/chat'), '/chat');
-    expect(demoPathFor('/chat'), '/chat');
-  });
+  test(
+    'public /Daaymn/demo/ address: bare link is Welcome, deeper paths kept',
+    () {
+      expect(demoPathFor('/Daaymn/demo/'), '/welcome');
+      expect(demoPathFor('/Daaymn/demo'), '/welcome');
+      expect(demoPathFor('/Daaymn/demo/chat'), '/chat');
+      expect(demoPathFor('/chat'), '/chat');
+    },
+  );
 
   testWidgets('unknown address falls back to Discover', (tester) async {
     await open(tester, '/nope');
