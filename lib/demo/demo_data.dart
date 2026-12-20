@@ -172,35 +172,69 @@ const demoMyLikes = 24;
 final demoMyAllPhotos = [for (var i = 1; i <= 3; i++) demoPhoto('chris', i)];
 final demoMyPhotos = demoMyAllPhotos.take(2).toList();
 
+/// A chat line. [at] is the clock time shown under the last bubble of a run, and
+/// [day] the divider above the first message of that day ("Today", "Yesterday").
 class DemoMessage {
   final bool mine;
   final String text;
-  const DemoMessage(this.mine, this.text);
+  final String at;
+  final String day;
+  const DemoMessage(this.mine, this.text, {this.at = '', this.day = 'Today'});
 }
 
 const demoChat = <DemoMessage>[
-  DemoMessage(false, 'Okay, your hiking photo is unfairly good.'),
-  DemoMessage(true, 'Ha! That was a very lucky sunrise.'),
-  DemoMessage(false, 'Lucky sunrise, or you got up at 4am?'),
-  DemoMessage(true, 'Both. Coffee after? I know a place.'),
-  DemoMessage(false, 'Daaymn, you had me at coffee.'),
+  DemoMessage(false, 'Okay, your hiking photo is unfairly good.', at: '16:40'),
+  DemoMessage(true, 'Ha! That was a very lucky sunrise.', at: '16:52'),
+  DemoMessage(false, 'Lucky sunrise, or you got up at 4am?', at: '17:05'),
+  DemoMessage(true, 'Both. Coffee after? I know a place.', at: '17:20'),
+  DemoMessage(false, 'Daaymn, you had me at coffee.', at: '17:31'),
 ];
 
 /// Every chat the demo opens with, by match id, newest thread first.
 final demoChats = <String, List<DemoMessage>>{
   'demo-mia': const [
-    DemoMessage(false, 'Your coffee photo, is that Truth on Buitenkant?'),
-    DemoMessage(true, 'It is. Best flat white in town.'),
-    DemoMessage(false, 'Bold claim. Prove it on Saturday?'),
+    DemoMessage(
+      false,
+      'Your coffee photo, is that Truth on Buitenkant?',
+      at: '18:02',
+    ),
+    DemoMessage(true, 'It is. Best flat white in town.', at: '18:05'),
+    DemoMessage(false, 'Bold claim. Prove it on Saturday?', at: '18:28'),
   ],
   'demo-fiona': demoChat,
   'demo-sam': const [
-    DemoMessage(false, 'Muizenberg or Big Bay?'),
-    DemoMessage(true, 'Muizenberg, early, before the wind picks up.'),
-    DemoMessage(false, 'Respect. Dawn patrol on Sunday?'),
-    DemoMessage(true, "I'm in. I'll bring the coffee."),
+    DemoMessage(false, 'Muizenberg or Big Bay?', at: '19:10', day: 'Yesterday'),
+    DemoMessage(
+      true,
+      'Muizenberg, early, before the wind picks up.',
+      at: '19:14',
+      day: 'Yesterday',
+    ),
+    DemoMessage(
+      false,
+      'Respect. Dawn patrol on Sunday?',
+      at: '19:30',
+      day: 'Yesterday',
+    ),
+    DemoMessage(
+      true,
+      "I'm in. I'll bring the coffee.",
+      at: '19:33',
+      day: 'Yesterday',
+    ),
   ],
 };
+
+/// When each thread last moved, as the Messages list shows it on the right of a row.
+const demoThreadWhen = {
+  'demo-david': '2m',
+  'demo-mia': '14m',
+  'demo-fiona': '1h',
+  'demo-sam': 'Yesterday',
+};
+
+/// The time on David's One-Time Message.
+const demoOtmAt = '18:40';
 
 /// Unread messages per thread, as the Messages list counts them.
 const demoUnread = {'demo-mia': 1, 'demo-fiona': 2};
